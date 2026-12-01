@@ -335,3 +335,163 @@ def test_seed_active_days_uses_the_workouts_timezone(django_user_model):
     grant_gems(user)
 
     assert _rule_total(user, "active_days") == 2
+
+
+# ---------------------------------------------------------------------------
+# Strength rules
+# ---------------------------------------------------------------------------
+
+
+@pytest.fixture
+def squat(db):
+    from workouts.models import Movement
+
+    return Movement.objects.create(name="squat", kind=Movement.STRENGTH)
+
+
+@pytest.fixture
+def press(db):
+    from workouts.models import Movement
+
+    return Movement.objects.create(name="overhead press", kind=Movement.STRENGTH)
+
+
+def _lift(workout, movement, sets, reps, weight=None):
+    from workouts.models import StrengthExercise
+
+    return StrengthExercise.objects.create(
+        workout=workout,
+        movement=movement,
+        sets=sets,
+        reps=reps,
+        weight=(u(weight) if weight else None),
+    )
+
+
+def _day(n):
+    return dt.datetime(2026, 6, n, 12, 0, tzinfo=ZoneInfo("UTC"))
+
+
+@pytest.mark.django_db
+def test_strength_totals_add_across_movements(django_user_model, squat, press):
+    user = django_user_model.objects.create_user(username="st1", password="x")
+    w = _workout(user, _day(1))
+    _lift(w, squat, 6, 10, "50 pound")  # 6 sets, 60 reps, 3000 lb
+    _lift(w, press, 5, 10, "40 pound")  # 5 sets, 50 reps, 2000 lb
+
+    grant_gems(user)
+
+    assert _rule_total(user, "strength_sets") == 1  # 11 // 10
+    assert _rule_total(user, "strength_reps") == 1  # 110 // 100
+    assert _rule_total(user, "strength_volume") == 1  # 5000 // 5000
+
+
+@pytest.mark.django_db
+def test_strength_bodyweight_counts_sets_and_reps_but_not_volume(
+    django_user_model, squat
+):
+    user = django_user_model.objects.create_user(username="st2", password="x")
+    w = _workout(user, _day(1))
+    _lift(w, squat, 10, 10)  # no weight
+
+    grant_gems(user)
+
+    assert _rule_total(user, "strength_sets") == 1
+    assert _rule_total(user, "strength_reps") == 1
+    assert _rule_total(user, "strength_volume") == 0
+
+
+@pytest.mark.django_db
+def test_strength_non_mass_weight_is_skipped(django_user_model, squat):
+    user = django_user_model.objects.create_user(username="st3", password="x")
+    _lift(_workout(user, _day(1)), squat, 3, 10, "100 pound")
+    # A non-mass "weight" can't count toward poundage or records.
+    _lift(_workout(user, _day(2)), squat, 100, 100, "5 meter")
+
+    grant_gems(user)
+
+    assert _rule_total(user, "strength_volume") == 0  # only 3000 lb counts
+    assert _rule_total(user, "strength_weight_pr") == 0
+    assert _rule_total(user, "strength_volume_pr") == 0
+
+
+@pytest.mark.django_db
+def test_strength_kg_converted_to_lb(django_user_model, squat):
+    user = django_user_model.objects.create_user(username="st4", password="x")
+    # 100 kg ≈ 220.5 lb; 5 × 5 × 220.5 ≈ 5512 lb → one volume gem.
+    _lift(_workout(user, _day(1)), squat, 5, 5, "100 kilogram")
+    # 101 lb would beat a raw "100" but not 100 kg once converted.
+    _lift(_workout(user, _day(2)), squat, 1, 1, "101 pound")
+
+    grant_gems(user)
+
+    assert _rule_total(user, "strength_volume") == 1
+    assert _rule_total(user, "strength_weight_pr") == 0
+
+
+@pytest.mark.django_db
+def test_first_log_and_ties_are_not_records(django_user_model, squat):
+    user = django_user_model.objects.create_user(username="st5", password="x")
+    _lift(_workout(user, _day(1)), squat, 3, 10, "100 pound")  # first: baseline
+    _lift(_workout(user, _day(2)), squat, 3, 10, "100 pound")  # tie
+
+    grant_gems(user)
+
+    assert _rule_total(user, "strength_weight_pr") == 0
+    assert _rule_total(user, "strength_volume_pr") == 0
+
+    _lift(_workout(user, _day(3)), squat, 3, 10, "105 pound")
+    grant_gems(user)
+
+    assert _rule_total(user, "strength_weight_pr") == 1
+    assert _rule_total(user, "strength_volume_pr") == 1
+
+
+@pytest.mark.django_db
+def test_records_capped_per_rule_per_movement_per_workout(
+    django_user_model, squat, press
+):
+    user = django_user_model.objects.create_user(username="st6", password="x")
+    w1 = _workout(user, _day(1))
+    _lift(w1, squat, 1, 5, "100 pound")
+    _lift(w1, press, 1, 5, "50 pound")
+
+    w2 = _workout(user, _day(2))
+    # Two squat rows that each beat the old best: still one squat record.
+    _lift(w2, squat, 1, 5, "110 pound")
+    _lift(w2, squat, 1, 5, "120 pound")
+    # A press record in the same workout earns its own.
+    _lift(w2, press, 1, 5, "55 pound")
+
+    grant_gems(user)
+
+    assert _rule_total(user, "strength_weight_pr") == 2
+    assert _rule_total(user, "strength_volume_pr") == 2
+
+    # The running best is the workout's best (120), so 115 isn't a record.
+    _lift(_workout(user, _day(3)), squat, 1, 5, "115 pound")
+    grant_gems(user)
+    assert _rule_total(user, "strength_weight_pr") == 2
+
+
+@pytest.mark.django_db
+def test_volume_and_weight_records_are_independent(django_user_model, squat):
+    user = django_user_model.objects.create_user(username="st7", password="x")
+    _lift(_workout(user, _day(1)), squat, 3, 10, "100 pound")  # 3000 lb
+    # More volume at a lighter weight: volume record only.
+    _lift(_workout(user, _day(2)), squat, 5, 10, "80 pound")  # 4000 lb
+
+    grant_gems(user)
+
+    assert _rule_total(user, "strength_volume_pr") == 1
+    assert _rule_total(user, "strength_weight_pr") == 0
+
+
+@pytest.mark.django_db
+def test_strength_draft_workout_does_not_count(django_user_model, squat):
+    user = django_user_model.objects.create_user(username="st8", password="x")
+    _lift(_workout(user, _day(1), confirmed=False), squat, 10, 10, "100 pound")
+
+    grant_gems(user)
+
+    assert gem_balance(user) == 0

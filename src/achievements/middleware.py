@@ -21,11 +21,19 @@ def check_achievements(
         Achievement.objects.filter(user=user).values_list("achievement_key", flat=True)
     )
 
-    new_ones = []
-    for key, adef in reg.items():
-        if key not in earned_keys and adef.threshold(user):
-            Achievement.objects.create(user=user, achievement_key=key)
-            new_ones.append(adef)
+    # Scratch space thresholds can share within this one check (see
+    # `check_cache` in definitions.py), so e.g. the heaviest-lift milestones
+    # scan the user's lifts once rather than once each. It's removed afterwards
+    # so a later check never sees stale results.
+    user._achievement_check_cache = {}
+    try:
+        new_ones = []
+        for key, adef in reg.items():
+            if key not in earned_keys and adef.threshold(user):
+                Achievement.objects.create(user=user, achievement_key=key)
+                new_ones.append(adef)
+    finally:
+        del user._achievement_check_cache
 
     return new_ones
 
