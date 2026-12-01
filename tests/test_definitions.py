@@ -278,6 +278,21 @@ def test_heaviest_lift_milestones(django_user_model):
 
 
 @pytest.mark.django_db
+def test_resistance_weight_does_not_count_as_heaviest_lift(django_user_model):
+    user = django_user_model.objects.create_user(username="grip", password="pw")
+    grip = Movement.objects.create(
+        name="grip trainer", kind=Movement.STRENGTH, weight_is_load=False
+    )
+    curl = Movement.objects.create(name="wrist curl", kind=Movement.STRENGTH)
+    w = _confirmed_workout(user)
+    _strength(w, grip, 1, 20, "22.5 kilogram")  # ~49.6 lb of spring resistance
+    _strength(w, curl, 1, 15, "10 pound")
+
+    earned = {a.key for a in check_achievements(user)}
+    assert "lift_25_lb" not in earned
+
+
+@pytest.mark.django_db
 def test_strength_gems_feed_achievements_end_to_end(django_user_model):
     from gems.middleware import grant_gems
 

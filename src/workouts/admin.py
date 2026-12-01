@@ -5,8 +5,8 @@ from .models import CardioExercise, Movement, StrengthExercise, Workout
 
 @admin.register(Movement)
 class MovementAdmin(admin.ModelAdmin):
-    list_display = ("name", "kind")
-    list_filter = ("kind",)
+    list_display = ("name", "kind", "weight_is_load")
+    list_filter = ("kind", "weight_is_load")
     search_fields = ("name",)
 
 

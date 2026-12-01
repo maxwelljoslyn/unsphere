@@ -57,9 +57,13 @@ def _strength_rows(user):
     """Confirmed strength exercises in chronological order (date, then id)."""
     from workouts.models import StrengthExercise
 
-    return StrengthExercise.objects.filter(
-        workout__user=user, workout__confirmed_at__isnull=False
-    ).order_by("workout__date", "workout__id", "id")
+    return (
+        StrengthExercise.objects.filter(
+            workout__user=user, workout__confirmed_at__isnull=False
+        )
+        .select_related("movement")
+        .order_by("workout__date", "workout__id", "id")
+    )
 
 
 def weight_in_lb(ex) -> float | None:
@@ -72,6 +76,17 @@ def weight_in_lb(ex) -> float | None:
         # Weight recorded in a non-mass unit; it can't count toward poundage
         # or records, so skip it rather than blow up the whole grant.
         return None
+
+
+def lifted_lb(ex) -> float | None:
+    """Like weight_in_lb, but None when the weight isn't a lifted load.
+
+    Poundage, volume PRs and heaviest-lift milestones use this, so a resistance
+    setting (e.g. a grip trainer's spring rating) never counts as mass moved.
+    """
+    if not ex.movement.weight_is_load:
+        return None
+    return weight_in_lb(ex)
 
 
 def _total_strength(user, field_expr) -> int:
@@ -98,7 +113,7 @@ def _total_reps(user) -> int:
 def _total_poundage(user) -> float:
     total = 0.0
     for ex in _strength_rows(user):
-        lb = weight_in_lb(ex)
+        lb = lifted_lb(ex)
         if lb is not None:
             total += ex.sets * ex.reps * lb
     return total
@@ -142,7 +157,7 @@ def _count_records(user, value) -> int:
 
 
 def _row_volume(ex) -> float | None:
-    lb = weight_in_lb(ex)
+    lb = lifted_lb(ex)
     return None if lb is None else ex.sets * ex.reps * lb
 
 

@@ -416,6 +416,29 @@ def test_strength_non_mass_weight_is_skipped(django_user_model, squat):
 
 
 @pytest.mark.django_db
+def test_resistance_weight_skips_poundage_and_volume_prs(django_user_model):
+    from workouts.models import Movement
+
+    grip = Movement.objects.create(
+        name="grip trainer", kind=Movement.STRENGTH, weight_is_load=False
+    )
+    user = django_user_model.objects.create_user(username="grip", password="x")
+    _lift(_workout(user, _day(1)), grip, 1, 20, "22.5 kilogram")
+    _lift(_workout(user, _day(2)), grip, 10, 20, "22.5 kilogram")  # ~9900 lb
+    _lift(_workout(user, _day(3)), grip, 1, 20, "25 kilogram")
+
+    grant_gems(user)
+
+    assert _rule_total(user, "strength_volume") == 0
+    assert _rule_total(user, "strength_volume_pr") == 0
+    # A stiffer setting is still a real heaviest-weight record for the movement.
+    assert _rule_total(user, "strength_weight_pr") == 1
+    # Sets and reps still count.
+    assert _rule_total(user, "strength_sets") == 1
+    assert _rule_total(user, "strength_reps") == 2
+
+
+@pytest.mark.django_db
 def test_strength_kg_converted_to_lb(django_user_model, squat):
     user = django_user_model.objects.create_user(username="st4", password="x")
     # 100 kg ≈ 220.5 lb; 5 × 5 × 220.5 ≈ 5512 lb → one volume gem.

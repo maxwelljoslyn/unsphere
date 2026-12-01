@@ -11,6 +11,14 @@ class Movement(models.Model):
 
     name = models.CharField(max_length=100, unique=True)
     kind = models.CharField(max_length=20, choices=KIND_CHOICES)
+    # False for movements whose "weight" is a resistance setting rather than a
+    # mass that gets moved (e.g. a grip trainer's spring rating). Such weights
+    # still count toward that movement's heaviest-weight PRs, but not toward
+    # poundage, volume PRs, or the heaviest-lift achievements.
+    weight_is_load = models.BooleanField(
+        default=True,
+        help_text="Uncheck when the weight is a resistance setting (e.g. a grip trainer) rather than a mass that is lifted.",
+    )
 
     def __str__(self):
         return self.name

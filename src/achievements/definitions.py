@@ -131,11 +131,15 @@ def _heaviest_lift_lb(user) -> float:
     """
     cache = check_cache(user)
     if "heaviest_lift_lb" not in cache:
-        from gems.definitions import weight_in_lb
+        from gems.definitions import lifted_lb
 
         heaviest = 0.0
-        for ex in _confirmed_strength(user).exclude(weight__isnull=True):
-            lb = weight_in_lb(ex)
+        for ex in (
+            _confirmed_strength(user)
+            .exclude(weight__isnull=True)
+            .select_related("movement")
+        ):
+            lb = lifted_lb(ex)
             if lb is not None and lb > heaviest:
                 heaviest = lb
         cache["heaviest_lift_lb"] = heaviest
