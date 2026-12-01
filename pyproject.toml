@@ -17,6 +17,13 @@ dependencies = [
 [tool.pytest.ini_options]
 DJANGO_SETTINGS_MODULE = "unsphere.settings"
 pythonpath = ["src"]
+# produce less cluttered outputs
+# report output only from failed and xfailed tests
+# worksteal: an idle worker takes queued tests from a busy one, so a few slow
+# tests at the end of a run do not leave the other workers waiting
+addopts = "--no-header -rfx -n auto --dist worksteal"
+# directories that contain tests
+testpaths = ["tests"]
 
 [dependency-groups]
 dev = [
