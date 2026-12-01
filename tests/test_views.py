@@ -552,3 +552,22 @@ def test_feedback_issue_assigned_to_repo_owner(auth_client, settings, monkeypatc
     payload = json.loads(req.data)
     assert payload["assignees"] == ["maxwelljoslyn"]
     assert payload["labels"] == ["user-feedback"]
+
+
+@pytest.mark.django_db
+def test_movement_edit_sets_weight_is_load(auth_client, strength_movement):
+    url = reverse("movement-edit", args=[strength_movement.pk])
+    assert "weight_is_load" in auth_client.get(url).content.decode()
+
+    # An unchecked checkbox is simply absent from the POST.
+    resp = auth_client.post(url, {"name": strength_movement.name, "kind": "strength"})
+    assert resp.status_code == 302
+    strength_movement.refresh_from_db()
+    assert strength_movement.weight_is_load is False
+
+    auth_client.post(
+        url,
+        {"name": strength_movement.name, "kind": "strength", "weight_is_load": "on"},
+    )
+    strength_movement.refresh_from_db()
+    assert strength_movement.weight_is_load is True

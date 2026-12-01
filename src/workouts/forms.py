@@ -101,7 +101,8 @@ class WorkoutForm(AlphabetizedSelectsMixin, forms.ModelForm):
 class MovementForm(AlphabetizedSelectsMixin, forms.ModelForm):
     class Meta:
         model = Movement
-        fields = ["name", "kind"]
+        fields = ["name", "kind", "weight_is_load"]
+        labels = {"weight_is_load": "Weight is a lifted load"}
 
 
 class CardioExerciseForm(AlphabetizedSelectsMixin, forms.ModelForm):
